@@ -12,13 +12,14 @@ export default {
 
 // 共通処理関数
 async function handleWorker(env) {
-  const LOKI_URL = `https://${env.LOKI_HOST}/loki/api/v1/push`;
-
   // ----------------------------
   // Settings
   // ----------------------------
   const CF_TOKEN = `${env.CF_TOKEN}`; // API Token (Audit Logs 読み取り権限が必要)
   const ACCOUNT_ID = `${env.ACCOUNT_ID}`; // Cloudflare アカウントID
+  const LOKI_URL = `https://${env.LOKI_HOST}/loki/api/v1/push`;
+  const LOKI_USER = `${env.LOKI_USER}`; // Loki 認証ユーザ名
+  const LOKI_PASS = `${env.LOKI_PASS}`; // Loki 認証パスワード
 
   const since = new Date(Date.now() - 5 * 60 * 1000); // 5分前
 
@@ -48,9 +49,17 @@ async function handleWorker(env) {
 
   const lokiPayload = { streams };
 
+  const Authorization =
+    LOKI_USER && LOKI_PASS
+      ? `Basic ${btoa(`${LOKI_USER}:${LOKI_PASS}`)}`
+      : undefined;
+
   const lokiRes = await fetch(LOKI_URL, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(Authorization ? { Authorization } : {}),
+    },
     body: JSON.stringify(lokiPayload),
   });
 
