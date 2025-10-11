@@ -1,3 +1,8 @@
 name = "logpush-grafana-loki"
 compatibility_date = "2023-02-24"
 
+[observability.logs]
+enabled = true
+
+[triggers]
+crons = ["*/5 * * * *"]

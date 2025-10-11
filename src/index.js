@@ -1,59 +1,59 @@
 export default {
-	async fetch(request, env, ctx) {
-		// Check pre-shared key header
-		const PRESHARED_AUTH_HEADER_KEY = 'X-Logpush-Auth';
-		const PRESHARED_AUTH_HEADER_VALUE = 'mypresharedkey';
-		const psk = request.headers.get(PRESHARED_AUTH_HEADER_KEY);
-		if (psk !== PRESHARED_AUTH_HEADER_VALUE) {
-			return new Response('Sorry, you have submitted an invalid key.', {
-				status: 403,
-			});
-		}
+  // HTTP リクエストで手動実行
+  async fetch(request, env, ctx) {
+    return handleWorker(env);
+  },
 
-		const contentEncoding = request.headers.get('content-encoding')
-		const buf = await request.arrayBuffer();
-		const enc = new TextDecoder("utf-8");
-
-		if (contentEncoding === 'gzip') {
-			// Decompress gzipped logpush body to json
-			const blob = new Blob([buf])
-			const ds = new DecompressionStream('gzip');
-			const decompressedStream = blob.stream().pipeThrough(ds);
-			const buffer = await new Response(decompressedStream).arrayBuffer();
-			const decompressed = new Uint8Array(buffer)
-			const ndjson = enc.decode(decompressed)
-			const json = ndjson.split('\n')
-			const lokiFormat = { "streams": [{ "stream": { "job": "cloudflare-logpush-http-requests" }, "values": [] }] }
-			json.forEach(element => {
-				const date = element.EdgeStartTimestamp || new Date().getTime() * 1000000
-				lokiFormat.streams[0].values.push([date.toString(), element])
-			})
-
-			// Post data to Grafana Loki
-			return await fetch(`https://${env.LOKI_HOST}/loki/api/v1/push`, {
-				method: "POST",
-				body: JSON.stringify(lokiFormat),
-				headers: {
-					"Content-Type": "application/json",
-					Authorization: 'Basic ' + btoa(`${env.LOKI_USER}:${env.LOKI_API_KEY}`)
-				}
-			});
-		} else {
-			// Initial pre-flight Logpush Request to confirm the integration check
-			const compressed = new Uint8Array(buf);
-			console.log(enc.decode(compressed).trim()) //{"content":"test","filename":"test.txt"}')
-			const lokiFormat = { "streams": [{ "stream": { "job": "cloudflare-logpush-http-requests" }, "values": [] }] }
-			const unixnano = new Date().getTime() * 1000000
-			const json = '{"content":"test","filename":"test.txt"}';
-			lokiFormat.streams[0].values.push([unixnano.toString(), json])
-			return await fetch(`https://${env.LOKI_HOST}/loki/api/v1/push`, {
-				method: "POST",
-				body: JSON.stringify(lokiFormat),
-				headers: {
-					"Content-Type": "application/json",
-					Authorization: 'Basic ' + btoa(`${env.LOKI_USER}:${env.LOKI_API_KEY}`)
-				}
-			});
-		}
-	},
+  // Scheduled Trigger用（Cron）
+  async scheduled(event, env, ctx) {
+    return handleWorker(env);
+  },
 };
+
+// 共通処理関数
+async function handleWorker(env) {
+  const LOKI_URL = `https://${env.LOKI_HOST}/loki/api/v1/push`;
+
+  // ----------------------------
+  // Settings
+  // ----------------------------
+  const CF_TOKEN = `${env.CF_TOKEN}`; // API Token (Audit Logs 読み取り権限が必要)
+  const ACCOUNT_ID = `${env.ACCOUNT_ID}`; // Cloudflare アカウントID
+
+  const since = new Date(Date.now() - 5 * 60 * 1000); // 5分前
+
+  const auditRes = await fetch(
+    `https://api.cloudflare.com/client/v4/accounts/${ACCOUNT_ID}/audit_logs?per_page=10&since=${since.toISOString()}`,
+    {
+      headers: {
+        Authorization: `Bearer ${CF_TOKEN}`,
+      },
+    }
+  );
+
+  const auditData = await auditRes.json();
+  const logs = [...(auditData.result || [])];
+
+  if (logs.length === 0)
+    return new Response("No audit logs found", { status: 200 });
+
+  const streams = [{ stream: { job: "cloudflare-audit-log" }, values: [] }];
+
+  logs.forEach((entry) => {
+    const ts = entry.when
+      ? (BigInt(new Date(entry.when).getTime()) * 1_000_000n).toString()
+      : (BigInt(Date.now()) * 1_000_000n).toString();
+    streams[0].values.push([ts, JSON.stringify(entry)]);
+  });
+
+  const lokiPayload = { streams };
+
+  const lokiRes = await fetch(LOKI_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(lokiPayload),
+  });
+
+  const text = await lokiRes.text();
+  return new Response(`Loki Response: ${lokiRes.status} - ${text}`);
+}
