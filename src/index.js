@@ -50,15 +50,20 @@ async function handleWorker(env) {
   const lokiPayload = { streams };
 
   const Authorization =
-    LOKI_USER && LOKI_PASS
+    LOKI_USER != undefined &&
+    LOKI_PASS != undefined &&
+    LOKI_USER != "undefined" &&
+    LOKI_PASS != "undefined"
       ? `Basic ${btoa(`${LOKI_USER}:${LOKI_PASS}`)}`
       : undefined;
+  console.log(`Loki Authorization: ${Authorization ? "Yes" : "No"}`);
+  console.log(`Auth Header: ${Authorization}`);
 
   const lokiRes = await fetch(LOKI_URL, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      ...(Authorization ? { Authorization } : {}),
+      ...(Authorization ? { Authorization: Authorization } : {}),
     },
     body: JSON.stringify(lokiPayload),
   });
