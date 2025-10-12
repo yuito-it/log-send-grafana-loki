@@ -21,7 +21,7 @@ async function handleWorker(env) {
   const LOKI_USER = `${env.LOKI_USER}`; // Loki 認証ユーザ名
   const LOKI_PASS = `${env.LOKI_PASS}`; // Loki 認証パスワード
 
-  const since = new Date(Date.now() - 5 * 60 * 1000); // 5分前
+  const since = new Date(Date.now() - 10 * 60 * 1000); // 5分前
 
   const auditRes = await fetch(
     `https://api.cloudflare.com/client/v4/accounts/${ACCOUNT_ID}/audit_logs?per_page=10&since=${since.toISOString()}`,
@@ -62,7 +62,9 @@ async function handleWorker(env) {
     },
     body: JSON.stringify(lokiPayload),
   });
+  console.log(`LokiSend: ${JSON.stringify(lokiPayload)}`);
 
   const text = await lokiRes.text();
+  console.log(`Loki Response: ${lokiRes.status} - ${text}`);
   return new Response(`Loki Response: ${lokiRes.status} - ${text}`);
 }
